@@ -1,6 +1,6 @@
 // "Only presses": each button on its own, shown while it is held and for a moment after.
 // Icons are drawn around 0,0 inside a 120 x 120 tile. tools/sheets.mjs also writes them out for the plugin.
-import { glyph, hi, lo, lum, mix, on } from './pads.js';
+import { glyph, hi, lo, lum, mix, on, sideColour } from './pads.js';
 
 export const TILE = 120;
 // Letters as strokes, so nothing depends on which fonts OBS has. Each is 12 wide and 20 tall.
@@ -15,7 +15,8 @@ const NAMES = {
   'joycon-l': { bumper_l: 'SL', bumper_r: 'SR', back: 'L', trigger_l: 'ZL', left: '', l3: 'LS' },
   'joycon-r': { bumper_l: 'SL', bumper_r: 'SR', back: 'R', trigger_r: 'ZR', left: '', l3: 'RS' },
 };
-NAMES.joycon = { ...NAMES.switch, sl_l: 'SL', sr_l: 'SR', sl_r: 'SL', sr_r: 'SR' };
+NAMES['joycon2-l'] = NAMES['joycon-l']; NAMES['joycon2-r'] = NAMES['joycon-r'];
+NAMES.joycon2 = NAMES.joycon = { ...NAMES.switch, sl_l: 'SL', sr_l: 'SR', sl_r: 'SL', sr_r: 'SR' };
 
 const box = (l, t, r, b, tl, tr, br, bl) => `M${l},${t + tl}Q${l},${t} ${l + tl},${t}H${r - tr}Q${r},${t} ${r},${t + tr}V${b - br}Q${r},${b} ${r - br},${b}H${l + bl}Q${l},${b} ${l},${b - bl}Z`;
 const SHOULDER = box(-52, -26, 52, 26, 34, 14, 12, 12), TRIGGER = box(-40, -48, 40, 44, 40, 22, 14, 14), PLAIN = box(-46, -26, 46, 26, 15, 15, 15, 15);
@@ -46,14 +47,14 @@ export function drawKeys(pad, t) {
   }
   if (pad.halves) for (const h of pad.halves) for (const b of h.buttons) {
     // The Joy-Con a button sits on gives it its colour, so left and right are told apart at a glance.
-    const own = !t.native ? t.hot : h.side === 'R' ? t.shellR || t.shell : t.shell, c = line ? '#101216' : on(own); defs.push(grad(`h${h.side}`, own));
+    const own = !t.native ? t.hot : sideColour(t, h.side), c = line ? '#101216' : on(own); defs.push(grad(`h${h.side}`, own));
     const mark = b.mark === 'arrow' ? `<path transform="rotate(${b.angle})" d="M0,-21L22,15H-22Z" fill="${c}"/>` : b.mark === 'dot' ? `<circle r="15" fill="none" stroke="${c}" stroke-width="5.5"/>` : b.spot === 'minus' ? glyphs.minus(c) : b.spot === 'plus' ? glyphs.plus(c) : b.mark === 'home' ? `<g transform="scale(2.8)">${glyph('home', 16, c, 2.3)}</g>` : `<g transform="scale(1.45)">${glyph(b.mark, 30, c, 4.6)}</g>`;
     icons[b.part] = { art: lit(b.kind === 'square' ? path(box(-38, -38, 38, 38, 12, 12, 12, 12)) : disc(b.kind === 'round' && b.mark !== 'home' ? 46 : 40), ref(`h${h.side}`)) + mark };
   }
 
   for (const [name, label] of Object.entries(names)) {
     if (!/^(bumper|trigger|sl|sr|back)/.test(name)) continue;
-    const trigger = name.startsWith('trigger'), right = /_r$/.test(name) || (name === 'back' && pad.id === 'joycon-r'), plain = /^S/.test(label), d = plain ? PLAIN : trigger ? TRIGGER : SHOULDER;
+    const trigger = name.startsWith('trigger'), right = /_r$/.test(name) || (name === 'back' && pad.id.endsWith('-r')), plain = /^S/.test(label), d = plain ? PLAIN : trigger ? TRIGGER : SHOULDER;
     const shape = right && !plain ? (a) => flip(path(d)(a)) : path(d), at = `<g transform="translate(0 ${trigger ? 4 : 0})">`;
     if (trigger) icons[name] = { art: key(shape) + at + word(label, ink) + '</g>', fill: lit(shape, ref('hot')) + at + word(label, hotInk) + '</g>' };
     else icons[name] = { art: lit(shape, ref('hot')) + word(label, hotInk) };
@@ -73,7 +74,7 @@ export function drawKeys(pad, t) {
   if (pad.pad) icons.touchpad = { art: lit(path(box(-52, -32, 52, 32, 12, 12, 22, 22)), ref('hot')) + `<circle r="7" fill="${hotInk}"/><circle r="15" fill="none" stroke="${hotInk}" stroke-opacity="0.6" stroke-width="4"/>` };
 
   for (const side of Object.keys(pad.sticks)) {
-    const h = pad.halves?.find((q) => q.stick.name === side), own = h && t.native ? (h.side === 'R' ? t.shellR : t.shell) : null, hot = own || t.hot;
+    const h = pad.halves?.find((q) => q.stick.name === side), own = h && t.native ? sideColour(t, h.side) : null, hot = own || t.hot;
     const top = (c, l) => (line ? `<circle r="30" fill="${c ? '#ffffff' : '#101216'}" stroke="#ffffff" stroke-width="5"/>` : `<circle cy="4" r="31" fill="#000" opacity="0.5" filter="${ref('s')}"/><circle r="31" fill="${c || ref('stick')}"/><circle r="29" fill="none" stroke="#fff" stroke-opacity="0.35" stroke-width="3"/>`) + word(l, c ? (line ? '#101216' : on(c)) : line ? '#ffffff' : lum(t.stick) > 0.6 ? '#111318' : '#ffffff', l.length > 1 ? 0.9 : 1.15);
     // The lit edge is drawn at the top, then turned to where the stick points.
     stick[side] = { ring: key(disc(48), line ? undefined : lo(t.well, 0.1)), arrow: `<g fill="none" stroke-linecap="round"><path d="${ARC}" stroke="#0a0b0d" stroke-opacity="0.8" stroke-width="17"/><path d="${ARC}" stroke="${line ? '#ffffff' : hot}" stroke-width="11"/></g>`, cap: top(null, names[side] || ''), down: top(hot, names[side === 'left' ? 'l3' : 'r3'] || '') };

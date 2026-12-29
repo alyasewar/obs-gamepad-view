@@ -11,19 +11,20 @@
 <script type="module">
 // overlay.html?pad=auto&theme=stock&light=ff5a36&opacity=80&hide=1&demo=1   the whole controller
 // overlay.html?show=presses&align=left&pad=auto&theme=stock                 only the buttons being pressed
-import { mount, findPad, kindOf, read, empty, pretend } from './live.js';
+import { mount, empty, pretend } from './live.js';
+import { link, connected } from './joycon2.js';
 import { mountKeys } from './keys.js';
 import { PADS, themeFor } from './pads.js';
 const q = new URLSearchParams(location.search), host = document.getElementById('pad'), presses = q.get('show') === 'presses';
 const known = (id) => PADS.some((p) => p.id === id), want = known(q.get('pad')) ? q.get('pad') : 'auto', light = /^[0-9a-f]{6}$/i.test(q.get('light') || '') ? '#' + q.get('light') : undefined, theme = q.get('theme') || 'stock';
 document.body.style.opacity = Math.min(100, Math.max(10, Number(q.get('opacity')) || 100)) / 100;
-let shown = null, view;
+let shown = null, view; const app = link();
 function show(id) { if (id === shown) return; shown = id; const pad = PADS.find((p) => p.id === id); view = presses ? mountKeys(host, pad, themeFor(pad, theme, light), { align: q.get('align') || 'left' }) : mount(host, id, theme, light); }
 show(want === 'auto' ? 'xbox' : want);
 (function frame(t) {
-  const gp = findPad();
-  if (gp && want === 'auto') show(kindOf(gp));
-  view.set(gp ? read(gp) : q.has('demo') ? pretend(t) : empty());
+  const gp = connected(app);
+  if (gp && want === 'auto') show(gp.kind);
+  view.set(gp ? gp.state : q.has('demo') ? pretend(t) : empty());
   host.classList.toggle('away', q.has('hide') && !gp && !q.has('demo'));
   requestAnimationFrame(frame);
 })(0);

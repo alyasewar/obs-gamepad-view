@@ -2,9 +2,11 @@
 // plus the layout.json that says where each input sits. build-assets.py turns the svgs into pngs.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { TILE, drawKeys } from '../web/keys.js';
-import { PADS, THEMES, drawPad, themeFor, mix } from '../web/pads.js';
+import { PADS as ALL, THEMES, drawPad, themeFor, mix } from '../web/pads.js';
 
 const out = process.argv[2]; if (!out) throw new Error('usage: node tools/sheets.mjs <out>');
+// Joy-Con 2 reaches the page through the Joy-Con Link app, which the plugin does not use yet.
+const PADS = ALL.filter((p) => !p.two);
 const W = 1000, H = 700, put = (path, text) => { mkdirSync(`${out}/${path.replace(/\/[^/]*$/, '')}`, { recursive: true }); writeFileSync(`${out}/${path}`, text); };
 const json = (v) => JSON.stringify(v, null, 1) + '\n';
 

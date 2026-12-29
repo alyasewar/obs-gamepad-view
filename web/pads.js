@@ -106,6 +106,7 @@ const STOCK = {
   white: { shell: '#e6e8ec', plate: '#17181c', cap: '#f4f5f7', stick: '#1d1e23', well: '#0c0d10', ink: '#8b9099', hot: '#3f7bff', native: true },
   jet: { shell: '#222429', plate: '#17181c', cap: '#15161a', stick: '#191a1e', well: '#0a0a0c', ink: '#c9ced8', hot: '#4c8dff', native: true, inkFace: true },
   smoke: { shell: '#3a3c40', plate: '#2c2e31', cap: '#1d1e21', stick: '#222326', well: '#111214', ink: '#e4e6e9', hot: '#e60012', native: true },
+  neon2: { shell: '#2b2d32', accents: { L: '#4cc0ec', R: '#ff6d5a' }, plate: '#202226', cap: '#4b4f57', stick: '#33363c', well: '#101114', ink: '#d5d9df', hot: '#ffffff', native: true },
   neon: { shell: '#0fa7dc', shellR: '#ff4b3e', plate: '#202226', cap: '#1d1f23', stick: '#24262b', well: '#101114', ink: '#c6cad1', hot: '#ffffff', native: true },
   putty: { shell: '#cfcbc4', plate: '#b7b2aa', cap: '#3b3a3d', stick: '#3b3a3d', well: '#99948c', ink: '#ffffff', hot: '#4a56b8', native: true },
 };
@@ -122,9 +123,12 @@ export const lum = (h) => { const [r, g, b] = rgb(h); return (0.299 * r + 0.587 
 export const on = (h) => (lum(h) > 0.55 ? '#111318' : '#ffffff');
 export const hi = (h, t = 0.25) => mix(h, '#ffffff', t), lo = (h, t = 0.35) => mix(h, '#000000', t);
 
+/** The colour that tells a Joy-Con's side: its body, or on a Joy-Con 2 the ring and rail. */
+export const sideColour = (t, side) => t.accents?.[side] || (side === 'R' && t.shellR) || t.shell;
 const LETTERS = { // drawn, so no font is needed in OBS
   A: 'M-10,12L0,-12L10,12M-6.4,4H6.4', B: 'M-7,-12V12H2C12,12 12,0 2,0H-7M2,0C10,0 10,-12 1,-12H-7',
   X: 'M-9,-12L9,12M9,-12L-9,12', Y: 'M-9,-12L0,1L9,-12M0,1V12',
+  C: 'M8,-8C4,-13 -9,-13 -9,0C-9,13 4,13 8,8',
 };
 export function glyph(g, r, col, w = 4) {
   const s = `fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"`, k = r / 30;
@@ -184,7 +188,7 @@ export function drawPad(pad, t) {
   for (const h of pad.halves || []) {
     const own = (h.side === 'R' && t.shellR) || t.shell, dark = mix(own, '#101114', clear ? 0.35 : 0.82);
     grad(`edge${h.side}`, [[0, hi(dark, 0.2)], [1, lo(dark, 0.35)]]);
-    base.push(line ? `<path d="${h.rail}" ${L}/>` : `<path d="${h.rail}" fill="#2b2d31"/><path d="${h.rail}" fill="none" stroke="#fff" stroke-opacity="0.25" stroke-width="1.5"/>`);
+    base.push(line ? `<path d="${h.rail}" ${L}/>` : `<path d="${h.rail}" fill="${t.accents?.[h.side] || (pad.two ? hi(own, 0.25) : '#2b2d31')}"/><path d="${h.rail}" fill="none" stroke="#fff" stroke-opacity="0.25" stroke-width="1.5"/>`);
     for (const [kind, name, d] of h.edges) {
       const m = kind === 'trigger' ? 'cutT' : 'cutB', n = d.match(/-?[\d.]+/g).map(Number), xs = n.filter((_, i) => i % 2 === 0), ys = n.filter((_, i) => i % 2), x = Math.min(...xs) - 12, y = Math.min(...ys) - 12;
       base.push(`<g mask="${ref(m)}">${line ? `<path d="${d}" ${L}/>` : `<path d="${d}" fill="${ref(`edge${h.side}`)}"/><path d="${d}" fill="none" stroke="#fff" stroke-opacity="0.24" stroke-width="2"/>`}</g>`);
@@ -339,7 +343,7 @@ export function drawPad(pad, t) {
     for (const side of ['left', 'right']) {
       if (!pad.sticks[side]) continue;
       const [x, y] = pad.sticks[side], W = S + (pad.halves ? S * 0.26 : 19);
-      base.push(place(x, y, line ? `<circle r="${W}" ${L}/>` : `<circle r="${W + 5}" fill="${ref('rim')}"/><circle r="${W}" fill="${ref('well')}"/><circle r="${W}" fill="none" stroke="#000" stroke-opacity="0.5" stroke-width="3"/>`));
+      base.push(place(x, y, line ? `<circle r="${W}" ${L}/>` : `<circle r="${W + 5}" fill="${ref('rim')}"/><circle r="${W}" fill="${ref('well')}"/><circle r="${W}" fill="none" stroke="#000" stroke-opacity="0.5" stroke-width="3"/>${t.accents ? `<circle r="${W + 1}" fill="none" stroke="${t.accents[pad.halves.find((h) => h.stick.name === side).side]}" stroke-width="${S * 0.13}"/>` : ''}`));
       sticks[side] = { at: [x, y], up: cap(false), down: cap(true), box: [-S - 28, -S - 28, S * 2 + 56, S * 2 + 60] };
     }
   }
