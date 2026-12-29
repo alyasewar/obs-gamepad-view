@@ -10,6 +10,7 @@ static const char *const kPartKeys[IV_PART_COUNT] = {
     "dpad_up",   "dpad_down",  "dpad_left",  "dpad_right",
     "bumper_l",  "bumper_r",   "trigger_l",  "trigger_r",
     "back",      "start",      "guide",      "touchpad",
+    "capture", "sl_l", "sr_l", "sl_r", "sr_r",
 };
 
 const char *iv_part_key(int part) {
@@ -115,6 +116,24 @@ IvLayout iv_layout_load(const std::string &pad_id, const std::string &theme_id,
   const std::string sheet_dir = assets_root + "/themes/" + theme_id + "/" + pad_id + "/";
   layout.base_png = sheet_dir + "base.png";
   layout.overlay_png = sheet_dir + "overlay.png";
+  layout.keys_png = sheet_dir + "keys.png";
+
+  const ivjson::Value &keys = root["keys"];
+  layout.keys_w = static_cast<float>(keys["w"].num(0.0));
+  auto tile = [&](const std::string &name) {
+    ivjson::Value holder;
+    holder.type = ivjson::Value::Type::Object;
+    holder.object["src"] = keys["tiles"][name];
+    return iv_read_sprite(holder);
+  };
+  for (int i = 0; i < IV_PART_COUNT; i++) {
+    layout.key[i] = tile(kPartKeys[i]);
+    layout.key_lit[i] = tile(std::string(kPartKeys[i]) + ".lit");
+  }
+  for (int side = 0; side < 2; side++) {
+    const std::string name = side ? "right." : "left.";
+    layout.key_stick[side] = {tile(name + "ring"), tile(name + "edge"), tile(name + "cap"), tile(name + "down")};
+  }
 
   layout.loaded = layout.canvas_w > 0.0f && layout.canvas_h > 0.0f;
   return layout;
