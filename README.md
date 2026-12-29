@@ -78,10 +78,10 @@ Then add **Input Visualizer** under Sources. Everything is in the source's Prope
 
 **The plugin.** [`tools/sheets.mjs`](tools/sheets.mjs) writes the same drawings as sprite sheets, and OBS draws them on the graphics chip. The press logic in `src/presses.cpp` knows nothing about OBS, so it is tested on its own.
 
-**What has been tested.** The browser version was tested with simulated pads, including all three kinds of Joy-Con. Joy-Con Link connects to a real Joy-Con 2 pair and reads its sticks; its buttons have only been tested with made-up data so far. The plugin compiles against OBS 32.2 and its own checks pass, but the new only-presses mode has not been tried inside OBS yet.
+**What has been tested.** The browser version was tested with simulated pads, including all three kinds of Joy-Con. A real Joy-Con 2 pair works through Joy-Con Link, and the browser source has been used in OBS. The plugin compiles against OBS 32.2 and its own checks pass, but its new only-presses mode has not been tried inside OBS yet.
 
 To add a finish, add a line to `THEMES`. To add a controller, add an entry to `PADS`. For the plugin, also add its name to the lists at the top of `src/plugin.cpp`.
 
 ## Licence
 
-MIT. The controllers are original drawings without logos. Xbox, PlayStation, Switch and OBS belong to their owners, who have nothing to do with this project.
+MIT. The controllers are original drawings without logos. The sample game scene in the menu is an AI-generated picture and not a real game. Xbox, PlayStation, Switch and OBS belong to their owners, who have nothing to do with this project.
