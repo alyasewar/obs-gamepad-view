@@ -27,6 +27,7 @@ add_library(input_visualizer MODULE
   src/json.cpp
   src/layout.cpp
   src/renderer.cpp
+  src/presses.cpp
   src/theme_loader.cpp
   src/input_state.mm
 )
@@ -74,6 +75,7 @@ add_executable(layout_selftest
   tools/layout_selftest.cpp
   src/json.cpp
   src/layout.cpp
+  src/presses.cpp
 )
 target_include_directories(layout_selftest PRIVATE src)
 add_test(NAME layout_selftest

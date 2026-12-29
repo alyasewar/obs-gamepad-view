@@ -3,7 +3,7 @@
 // without an OBS SDK present.
 //
 //   clang++ -std=c++17 -I src tools/layout_selftest.cpp src/json.cpp \
-//       src/layout.cpp -o build/layout_selftest && ./build/layout_selftest build/data
+//       src/layout.cpp src/presses.cpp -o build/layout_selftest && ./build/layout_selftest build/data
 
 #include <cmath>
 #include <cstdio>
@@ -11,6 +11,7 @@
 
 #include "json.h"
 #include "layout.h"
+#include "presses.h"
 
 static int g_failures = 0;
 
@@ -79,7 +80,10 @@ static void test_layout(const std::string &root, const std::string &pad,
                           IV_DPAD_UP,   IV_DPAD_DOWN,  IV_DPAD_LEFT,  IV_DPAD_RIGHT,
                           IV_BUMPER_L,  IV_BUMPER_R,
                           IV_BACK,      IV_START};
+  // A Joy-Con on its own reports its four buttons as face buttons.
+  const bool alone = pad == "joycon-l" || pad == "joycon-r";
   for (int part : required) {
+    if (alone && part >= IV_DPAD_UP && part <= IV_DPAD_RIGHT) continue;
     expect(layout.parts[part].present,
            std::string("part present: ") + iv_part_key(part));
   }
@@ -98,11 +102,21 @@ static void test_layout(const std::string &root, const std::string &pad,
 
   // The retro pad has neither sticks nor triggers; every other pad has both.
   const bool full = pad != "retro";
-  expect(layout.left_stick.present == full && layout.right_stick.present == full, "sticks");
-  expect(layout.left_stick.pressed.present == full && layout.right_stick.pressed.present == full,
+  expect(layout.left_stick.present == full && layout.right_stick.present == (full && !alone), "sticks");
+  expect(layout.left_stick.pressed.present == full && layout.right_stick.pressed.present == (full && !alone),
          "pressed stick caps");
-  expect(layout.parts[IV_TRIGGER_L].present == full && layout.parts[IV_TRIGGER_R].present == full,
+  expect(layout.parts[IV_TRIGGER_L].present == (full && pad != "joycon-r") &&
+             layout.parts[IV_TRIGGER_R].present == (full && pad != "joycon-l"),
          "triggers");
+  // Everything that can light up on the pad also has an icon of its own.
+  for (int i = 0; i < IV_PART_COUNT; i++) {
+    expect(layout.key[i].present == layout.parts[i].present, std::string("icon: ") + iv_part_key(i));
+  }
+  for (int side = 0; side < 2; side++) {
+    const bool there = side ? layout.right_stick.present : layout.left_stick.present;
+    const IvLayout::StickKey &k = layout.key_stick[side];
+    expect(k.ring.present == there && k.edge.present == there && k.cap.present == there && k.down.present == there, "stick icon");
+  }
   expect(layout.base_png.find("/themes/stock/" + pad + "/base.png") != std::string::npos,
          "base sheet path is theme-scoped");
 }
@@ -115,10 +129,41 @@ static void test_missing(const std::string &root) {
   expect(!empty.loaded, "empty assets root reports not loaded");
 }
 
+static void test_presses() {
+  printf("presses\n");
+  std::vector<IvPress> row;
+  IvInputState s;
+  auto run = [&](float seconds) { for (float t = 0; t < seconds; t += 0.016f) iv_presses_step(row, s, IV_ALIGN_LEFT, 0.016f); };
+
+  run(0.2f);
+  expect(row.empty(), "nothing at rest");
+  s.part[IV_FACE_DOWN] = true;
+  run(0.2f);
+  expect(row.size() == 1 && row[0].held && row[0].on == 1.0f, "a held button is fully shown");
+  s.part[IV_FACE_DOWN] = false;
+  s.rt = 0.5f;
+  run(0.3f);
+  expect(row.size() == 2 && row[0].id == IV_FACE_DOWN && row[1].id == IV_TRIGGER_R, "a new press joins on the right");
+  expect(!row[0].held && row[0].on == 1.0f, "a released button lingers");
+  expect_near(row[1].fill, 0.5f, "a trigger shows how far it is pulled");
+  s.part[IV_FACE_DOWN] = true;
+  run(0.016f);
+  expect(row.size() == 2 && row[0].pop > 0.8f, "pressing again bounces instead of adding another");
+  s = IvInputState();
+  s.lx = 0.9f;
+  s.ly = 0.5f;
+  run(0.3f);
+  expect(row.size() == 3 && row[2].is_stick() && row[2].pointing && row[2].ay < 0.0f, "a stick points up when pushed up");
+  s = IvInputState();
+  run(1.2f);
+  expect(row.empty(), "everything fades away");
+}
+
 int main(int argc, char **argv) {
   const std::string root = argc > 1 ? argv[1] : ".";
   test_json();
-  for (const char *pad : {"xbox", "ps5", "ps4", "switch", "retro"}) {
+  test_presses();
+  for (const char *pad : {"xbox", "ps5", "ps4", "switch", "joycon", "joycon-l", "joycon-r", "retro"}) {
     test_layout(root, pad, 1000.0f, 700.0f);
   }
   test_missing(root);

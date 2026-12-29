@@ -3,6 +3,8 @@
 // Units: a 1000 x 700 canvas. Outlines are given as the left half, measured from
 // the centre line, and mirrored.
 
+import { JOYCONS } from './joycon.js';
+
 const C = 500;
 
 /** Mirrors a left-half outline [x,y, [c1x,c1y,c2x,c2y,x,y]...] into a closed path. */
@@ -69,7 +71,7 @@ export const PADS = [
     sticks: { left: [270, 256], right: [614, 396] }, stickR: 49,
     dpad: { kind: 'cross', x: 386, y: 396, r: 60 },
     face: { x: 734, y: 256, gap: 54, r: 31, glyphs: ['B', 'A', 'Y', 'X'], colours: ['#e60012', '#e60012', '#e60012', '#e60012'] },
-    small: [['back', 'round', 392, 172, 'minus'], ['start', 'round', 608, 172, 'plus'], ['share', 'square', 432, 250, 'dot']],
+    small: [['back', 'round', 392, 172, 'minus'], ['start', 'round', 608, 172, 'plus'], ['capture', 'square', 432, 250, 'dot']],
     guide: { x: 568, y: 250, r: 18, mark: 'home' },
   },
   {
@@ -85,6 +87,7 @@ export const PADS = [
     guide: null,
   },
 ];
+PADS.splice(4, 0, ...JOYCONS);
 
 // `finish` is how the shell is made: solid plastic, see-through plastic, or lines only.
 export const THEMES = [
@@ -103,6 +106,7 @@ const STOCK = {
   white: { shell: '#e6e8ec', plate: '#17181c', cap: '#f4f5f7', stick: '#1d1e23', well: '#0c0d10', ink: '#8b9099', hot: '#3f7bff', native: true },
   jet: { shell: '#222429', plate: '#17181c', cap: '#15161a', stick: '#191a1e', well: '#0a0a0c', ink: '#c9ced8', hot: '#4c8dff', native: true, inkFace: true },
   smoke: { shell: '#3a3c40', plate: '#2c2e31', cap: '#1d1e21', stick: '#222326', well: '#111214', ink: '#e4e6e9', hot: '#e60012', native: true },
+  neon: { shell: '#0fa7dc', shellR: '#ff4b3e', plate: '#202226', cap: '#1d1f23', stick: '#24262b', well: '#101114', ink: '#c6cad1', hot: '#ffffff', native: true },
   putty: { shell: '#cfcbc4', plate: '#b7b2aa', cap: '#3b3a3d', stick: '#3b3a3d', well: '#99948c', ink: '#ffffff', hot: '#4a56b8', native: true },
 };
 export function themeFor(pad, id, accent) {
@@ -114,15 +118,15 @@ export function themeFor(pad, id, accent) {
 
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 export const mix = (a, b, t) => { const p = rgb(a), q = rgb(b); return '#' + p.map((v, i) => Math.round(v + (q[i] - v) * t).toString(16).padStart(2, '0')).join(''); };
-const lum = (h) => { const [r, g, b] = rgb(h); return (0.299 * r + 0.587 * g + 0.114 * b) / 255; };
-const on = (h) => (lum(h) > 0.55 ? '#111318' : '#ffffff');
-const hi = (h, t = 0.25) => mix(h, '#ffffff', t), lo = (h, t = 0.35) => mix(h, '#000000', t);
+export const lum = (h) => { const [r, g, b] = rgb(h); return (0.299 * r + 0.587 * g + 0.114 * b) / 255; };
+export const on = (h) => (lum(h) > 0.55 ? '#111318' : '#ffffff');
+export const hi = (h, t = 0.25) => mix(h, '#ffffff', t), lo = (h, t = 0.35) => mix(h, '#000000', t);
 
 const LETTERS = { // drawn, so no font is needed in OBS
   A: 'M-10,12L0,-12L10,12M-6.4,4H6.4', B: 'M-7,-12V12H2C12,12 12,0 2,0H-7M2,0C10,0 10,-12 1,-12H-7',
   X: 'M-9,-12L9,12M9,-12L-9,12', Y: 'M-9,-12L0,1L9,-12M0,1V12',
 };
-function glyph(g, r, col, w = 4) {
+export function glyph(g, r, col, w = 4) {
   const s = `fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"`, k = r / 30;
   if (LETTERS[g]) return `<path transform="scale(${k})" d="${LETTERS[g]}" ${s}/>`;
   const q = r * 0.42;
@@ -154,6 +158,7 @@ export function drawPad(pad, t) {
   const rad = (n, stops, a = '') => defs.push(`<radialGradient id="${id(n)}" ${a}>${stops.map(([o, c, p = 1]) => `<stop offset="${o}" stop-color="${c}" stop-opacity="${p}"/>`).join('')}</radialGradient>`);
 
   grad('shell', [[0, hi(t.shell, lum(t.shell) > 0.6 ? 0.6 : 0.16)], [0.3, t.shell], [1, lo(t.shell, lum(t.shell) > 0.6 ? 0.2 : 0.38)]]);
+  if (t.shellR) grad('shellR', [[0, hi(t.shellR, 0.16)], [0.3, t.shellR], [1, lo(t.shellR, 0.38)]]);
   grad('plate', [[0, hi(t.plate, 0.12)], [0.5, t.plate], [1, lo(t.plate, 0.3)]]);
   grad('gloss', [[0, '#ffffff', 0.34], [0.5, '#ffffff', 0.05], [1, '#ffffff', 0]]);
   grad('edge', [[0, '#ffffff', lum(t.shell) > 0.6 ? 0.95 : 0.42], [0.35, '#ffffff', 0.08], [0.65, '#000000', 0.08], [1, '#000000', 0.5]]);
@@ -175,8 +180,18 @@ export function drawPad(pad, t) {
   // ---- shoulders: behind the shell, so the shell hides their lower edge
   const cut = (n, extra) => defs.push(`<mask id="${id(n)}" maskUnits="userSpaceOnUse" x="0" y="0" width="1000" height="700"><rect width="1000" height="700" fill="#fff"/><path d="${pad.body}" fill="#000"${line ? ' stroke="#000" stroke-width="4"' : ''}/>${extra}</mask>`);
   const both = (d) => `<path d="${d}" fill="#000"/>`;
-  cut('cutB', ''); cut('cutT', both(pad.bumper) + flip(both(pad.bumper)));
-  for (const [kind, d, g, m] of [['trigger', pad.trigger, 'trig', 'cutT'], ['bumper', pad.bumper, 'bump', 'cutB']]) {
+  cut('cutB', ''); cut('cutT', pad.halves ? pad.halves.map((h) => both(h.edges[1][2])).join('') : both(pad.bumper) + flip(both(pad.bumper)));
+  for (const h of pad.halves || []) {
+    const own = (h.side === 'R' && t.shellR) || t.shell, dark = mix(own, '#101114', clear ? 0.35 : 0.82);
+    grad(`edge${h.side}`, [[0, hi(dark, 0.2)], [1, lo(dark, 0.35)]]);
+    base.push(line ? `<path d="${h.rail}" ${L}/>` : `<path d="${h.rail}" fill="#2b2d31"/><path d="${h.rail}" fill="none" stroke="#fff" stroke-opacity="0.25" stroke-width="1.5"/>`);
+    for (const [kind, name, d] of h.edges) {
+      const m = kind === 'trigger' ? 'cutT' : 'cutB', n = d.match(/-?[\d.]+/g).map(Number), xs = n.filter((_, i) => i % 2 === 0), ys = n.filter((_, i) => i % 2), x = Math.min(...xs) - 12, y = Math.min(...ys) - 12;
+      base.push(`<g mask="${ref(m)}">${line ? `<path d="${d}" ${L}/>` : `<path d="${d}" fill="${ref(`edge${h.side}`)}"/><path d="${d}" fill="none" stroke="#fff" stroke-opacity="0.24" stroke-width="2"/>`}</g>`);
+      parts[name] = { down: `<g mask="${ref(m)}"><path d="${d}" fill="${ref('hot')}" stroke="${t.hot}" stroke-width="3"/></g>`, box: [x, y, Math.max(...xs) - x + 12, Math.max(...ys) - y + 12] };
+    }
+  }
+  if (!pad.halves) for (const [kind, d, g, m] of [['trigger', pad.trigger, 'trig', 'cutT'], ['bumper', pad.bumper, 'bump', 'cutB']]) {
     if (!d) continue;
     const rest = line ? `<path d="${d}" ${L}/>` : `<path d="${d}" fill="${ref(g)}" ${clear ? 'fill-opacity="0.72"' : ''}/><path d="${d}" fill="none" stroke="#fff" stroke-opacity="0.28" stroke-width="2.5"/><path d="${d}" fill="none" stroke="#000" stroke-opacity="0.35" stroke-width="1"/>`;
     const lit = `<path d="${d}" fill="${ref('hot')}"/><path d="${d}" fill="none" stroke="#fff" stroke-opacity="0.55" stroke-width="2.5"/>`;
@@ -192,7 +207,13 @@ export function drawPad(pad, t) {
   if (line) base.push(`<path d="${pad.body}" ${L}/>`);
   else {
     const inner = [];
-    if (clear) {
+    if (pad.halves) for (const h of pad.halves) {
+      const own = (h.side === 'R' && t.shellR) || t.shell, fill = ref(h.side === 'R' && t.shellR ? 'shellR' : 'shell');
+      if (clear) inner.push(`<path d="${h.body}" fill="${lo(own, 0.45)}" fill-opacity="0.6"/><path d="${h.board}" fill="${mix(own, '#0c2a22', 0.82)}" opacity="0.8"/><path d="${h.cell}" fill="#8f949c" stroke="#fff" stroke-opacity="0.4" stroke-width="2" opacity="0.7"/><path d="${h.body}" fill="${fill}" fill-opacity="0.42"/>`);
+      else inner.push(`<path d="${h.body}" fill="${fill}"/>`);
+      if (t.shellR) inner.push(`<path d="${h.body}" fill="none" stroke="#fff" stroke-opacity="0.25" stroke-width="7" filter="${ref('b3')}"/>`);
+    }
+    else if (clear) {
       const board = mix(t.shell, '#0c2a22', 0.82), trace = mix(t.shell, '#ffffff', 0.35), brass = '#d9b36a';
       inner.push(`<path d="${pad.body}" fill="${lo(t.shell, 0.45)}" fill-opacity="0.55"/>`);
       const side = `<path d="M150,190H${C}V470H340L300,520H214L150,430Z" fill="${board}" opacity="0.8"/>
@@ -204,9 +225,9 @@ export function drawPad(pad, t) {
     } else inner.push(`<path d="${pad.body}" fill="${ref('shell')}"/>`);
     if (pad.plate) inner.push(`<path d="${pad.plate}" fill="${ref('plate')}" ${clear ? 'fill-opacity="0.5"' : ''}/><path d="${pad.plate}" fill="none" stroke="#000" stroke-opacity="0.4" stroke-width="2.5"/>${pad.plateGloss ? `<path d="${pad.plate}" fill="${ref('gloss')}" opacity="0.6"/>` : ''}`);
     // light on the shoulders and grips, texture where hands go
-    const lightL = `<ellipse cx="196" cy="206" rx="190" ry="120" fill="${ref('grip')}"/>${S ? `<ellipse cx="128" cy="500" rx="86" ry="210" transform="rotate(10 128 500)" fill="${ref('grip')}"/>` : ''}`;
+    const lightL = pad.halves ? '' : `<ellipse cx="196" cy="206" rx="190" ry="120" fill="${ref('grip')}"/>${S ? `<ellipse cx="128" cy="500" rx="86" ry="210" transform="rotate(10 128 500)" fill="${ref('grip')}"/>` : ''}`;
     inner.push(lightL, flip(lightL));
-    if (!clear && pad.sticks.left) { const g = `<path d="M40,360C130,400 170,470 214,690H40Z" fill="${ref('dots')}"/>`; inner.push(g, flip(g)); }
+    if (!clear && pad.sticks.left && !pad.halves) { const g = `<path d="M40,360C130,400 170,470 214,690H40Z" fill="${ref('dots')}"/>`; inner.push(g, flip(g)); }
     inner.push(`<path d="${pad.body}" fill="none" stroke="${ref('edge')}" stroke-width="16" filter="${ref('b3')}"/>`);
     base.push(`<g clip-path="${ref('in')}">${inner.join('')}</g><path d="${pad.body}" fill="none" stroke="#000" stroke-opacity="${lum(t.shell) > 0.6 ? 0.28 : 0.6}" stroke-width="1.6"/>`);
   }
@@ -225,7 +246,8 @@ export function drawPad(pad, t) {
   const place = (x, y, s) => `<g transform="translate(${x} ${y})">${s}</g>`;
   const glow = (shape, col) => `<g filter="${ref('b8')}" opacity="0.75">${shape(`fill="${col}"`)}</g>`;
   /** One button: shape(attrs) draws its outline around 0,0. Same shape for the hole, the cap and the lit state. */
-  function button(name, x, y, r, shape, mark, col, tint, faceInk) {
+  function button(name, x, y, r, outline, sign, col, tint, faceInk, angle = 0) {
+    const turned = (f) => (angle ? (v) => `<g transform="rotate(${angle})">${f(v)}</g>` : f), shape = turned(outline), mark = turned(sign);
     const hot = col || t.hot, capFill = tint ? id(`c${name}`) : id('cap');
     if (tint) grad(`c${name}`, [[0, hi(tint, 0.3)], [0.5, tint], [1, lo(tint, 0.25)]]);
     const ink = tint ? '#ffffff' : faceInk || t.ink;
@@ -236,7 +258,17 @@ export function drawPad(pad, t) {
     parts[name] = { down: place(x, y, `${line ? '' : glow(shape, hot)}<g transform="scale(0.97)">${shape(`fill="${hot}"`)}${line ? '' : shape(`fill="${ref('gloss')}"`)}${mark(litInk)}</g>`), box: [x - r - 26, y - r - 26, r * 2 + 52, r * 2 + 52] };
   }
 
+  // ---- Joy-Con buttons
+  for (const h of pad.halves || []) for (const { part, x, y, r, kind, mark, angle } of h.buttons) {
+    const k = r / 15, q = r / 16, bar = (a) => `<rect x="${-15 * k}" y="${-4.5 * k}" width="${30 * k}" height="${9 * k}" rx="${2 * k}" ${a}/>`;
+    const plus = (a) => `<path d="M${-4.5 * q},${-15 * q}H${4.5 * q}V${-4.5 * q}H${15 * q}V${4.5 * q}H${4.5 * q}V${15 * q}H${-4.5 * q}V${4.5 * q}H${-15 * q}V${-4.5 * q}H${-4.5 * q}Z" ${a}/>`;
+    const outline = { round: (a) => `<circle r="${r}" ${a}/>`, square: (a) => `<rect x="${-r}" y="${-r}" width="${2 * r}" height="${2 * r}" rx="${r * 0.3}" ${a}/>`, bar, plus }[kind];
+    const sign = mark === 'arrow' ? (c) => `<path d="M0,${-r * 0.42}L${r * 0.42},${r * 0.28}H${-r * 0.42}Z" fill="${c}"/>` : mark === 'dot' ? (c) => `<circle r="${r * 0.5}" fill="none" stroke="${c}" stroke-width="${r * 0.16}"/>` : mark === 'home' ? (c) => `<g transform="scale(${r / 13})">${glyph('home', 16, c, 2)}</g>` : (c) => glyph(mark, r, c, 4.4);
+    button(part, x, y, r, outline, sign, null, null, null, angle);
+  }
+
   // ---- face buttons
+  if (pad.face) {
   const f = pad.face, spots = [['face_down', 0, 1], ['face_right', 1, 0], ['face_left', -1, 0], ['face_up', 0, -1]];
   spots.forEach(([name, dx, dy], i) => {
     const own = f.colours[i], g = f.glyphs[i];
@@ -290,6 +322,8 @@ export function drawPad(pad, t) {
     button('guide', g.x, g.y, r, (a) => `<circle r="${r}" ${a}/>`, mark, null, null, null);
   }
 
+  }
+
   // ---- sticks: the wells belong to the base, the caps move
   const sticks = {};
   if (S) {
@@ -303,10 +337,11 @@ export function drawPad(pad, t) {
         <path d="M${-S * 0.5},${S * 0.36}A${S * 0.62},${S * 0.62} 0 0 0 ${S * 0.5},${S * 0.36}" fill="none" stroke="#fff" stroke-opacity="0.22" stroke-width="2.5" stroke-linecap="round"/>`;
     };
     for (const side of ['left', 'right']) {
-      const [x, y] = pad.sticks[side], W = S + 19;
+      if (!pad.sticks[side]) continue;
+      const [x, y] = pad.sticks[side], W = S + (pad.halves ? S * 0.26 : 19);
       base.push(place(x, y, line ? `<circle r="${W}" ${L}/>` : `<circle r="${W + 5}" fill="${ref('rim')}"/><circle r="${W}" fill="${ref('well')}"/><circle r="${W}" fill="none" stroke="#000" stroke-opacity="0.5" stroke-width="3"/>`));
       sticks[side] = { at: [x, y], up: cap(false), down: cap(true), box: [-S - 28, -S - 28, S * 2 + 56, S * 2 + 60] };
     }
   }
-  return { defs: `<defs>${defs.join('')}</defs>`, base: base.join(''), parts, sticks, travel: 20 };
+  return { defs: `<defs>${defs.join('')}</defs>`, base: base.join(''), parts, sticks, travel: pad.halves ? S * 0.32 : 20 };
 }

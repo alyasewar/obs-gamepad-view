@@ -171,6 +171,52 @@ bool iv_render_pad(const IvRenderTargets &targets, const IvLayout &layout,
   return true;
 }
 
+bool iv_render_presses(const IvRenderTargets &targets, const IvLayout &layout,
+                       const std::vector<IvPress> &row, float width, float height,
+                       float opacity) {
+  if (!targets.overlay || !targets.tint || !layout.loaded) return false;
+
+  gs_blend_state_push();
+  gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
+  gs_matrix_push();
+  const float fit = fminf(width / kPressRowW, height / kPressRowH) / targets.asset_scale;
+  gs_matrix_scale3f(fit, fit, 1.0f);
+
+  const float half = kPressTile * 0.5f, s = targets.asset_scale;
+  for (const IvPress &press : row) {
+    const float alpha = opacity * press.alpha(), size = press.scale();
+    // Icons are drawn around their own centre, which is where they grow from.
+    gs_matrix_push();
+    gs_matrix_translate3f(press.x * s, 68.0f * s, 0.0f);
+    gs_matrix_scale3f(size, size, 1.0f);
+    if (press.is_stick()) {
+      const IvLayout::StickKey &stick = layout.key_stick[press.id - IV_PART_COUNT];
+      draw_sprite(targets, stick.ring, alpha, -half, -half, true);
+      if (press.pointing) {
+        gs_matrix_push();
+        gs_matrix_rotaa4f(0.0f, 0.0f, 1.0f, atan2f(press.ax, -press.ay));
+        draw_sprite(targets, stick.edge, alpha, -half, -half, true);
+        gs_matrix_pop();
+      }
+      draw_sprite(targets, press.click ? stick.down : stick.cap, alpha,
+                  press.ax * 15.0f - half, press.ay * 15.0f - half, true);
+    } else {
+      draw_sprite(targets, layout.key[press.id], alpha, -half, -half, true);
+      IvSprite lit = layout.key_lit[press.id];
+      if (lit.present) {
+        // Uncover the lit trigger from the bottom, in whole texels so it stays still.
+        const float cut = roundf((106.0f - 96.0f * press.fill) * s) / s;
+        lit.sy += cut;
+        lit.sh -= cut;
+        draw_sprite(targets, lit, alpha, -half, cut - half, true);
+      }
+    }
+    gs_matrix_pop();
+  }
+  gs_matrix_pop();
+  gs_blend_state_pop();
+  return true;
+}
 
 void iv_fill_rect(float x, float y, float w, float h, uint32_t colour, float opacity) {
   if (w <= 0.0f || h <= 0.0f || opacity <= 0.002f) return;

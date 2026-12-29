@@ -2,6 +2,8 @@
 import { PADS, drawPad, themeFor } from './pads.js';
 
 const ORDER = ['face_down', 'face_right', 'face_left', 'face_up', 'bumper_l', 'bumper_r', 'trigger_l', 'trigger_r', 'back', 'start', 'l3', 'r3', 'dpad_up', 'dpad_down', 'dpad_left', 'dpad_right', 'guide', 'touchpad'];
+// Nintendo pads use the slot after Home for Capture, then the four buttons on the Joy-Con rails.
+const NINTENDO = [...ORDER.slice(0, 17), 'capture', 'sl_l', 'sr_l', 'sl_r', 'sr_r'];
 export const empty = () => ({ parts: {}, lx: 0, ly: 0, rx: 0, ry: 0 });
 
 /** Which drawing suits a connected pad, from the name and maker number the browser reports. */
@@ -9,12 +11,14 @@ export function kindOf(gp) {
   const s = gp.id.toLowerCase();
   if (/0ce6|0df2|dualsense/.test(s)) return 'ps5';
   if (/054c|dualshock|wireless controller/.test(s) && !/xbox/.test(s)) return 'ps4';
+  if (/joy-con|057e.*200[67e]/.test(s)) return /l\+r|l\/r|200e/.test(s) ? 'joycon' : /\(l\)|2006/.test(s) ? 'joycon-l' : 'joycon-r';
   if (/057e|pro controller|switch/.test(s)) return 'switch';
   if (/2dc8|8bitdo|snes/.test(s)) return 'retro';
   return 'xbox';
 }
 export function findPad() {
-  const all = [...(navigator.getGamepads?.() || [])].filter((g) => g && g.connected);
+  const all = [...(navigator.getGamepads?.() || [])].filter((g) => g && g.connected), pair = all.find((g) => /joy-con l\+r/i.test(g.id));
+  if (pair) return pair;
   return all.find((g) => g.mapping === 'standard') || all[0] || null;
 }
 /** Sticks rest slightly off centre on worn pads; ignore that and stretch the rest back to full travel. */
@@ -25,9 +29,9 @@ function settle(x = 0, y = 0) {
   return [x * k, y * k];
 }
 export function read(gp) {
-  const s = empty();
+  const s = empty(), order = /057e|joy-con/i.test(gp.id) ? NINTENDO : ORDER;
   // Triggers count as pressed after a few percent of travel, so only their value says how far they are pulled.
-  gp.buttons.forEach((b, i) => { if (ORDER[i]) s.parts[ORDER[i]] = i === 6 || i === 7 ? b.value : Math.max(b.value, b.pressed ? 1 : 0); });
+  gp.buttons.forEach((b, i) => { if (order[i]) s.parts[order[i]] = i === 6 || i === 7 ? b.value : Math.max(b.value, b.pressed ? 1 : 0); });
   [s.lx, s.ly] = settle(gp.axes[0], gp.axes[1]); [s.rx, s.ry] = settle(gp.axes[2], gp.axes[3]);
   return s;
 }

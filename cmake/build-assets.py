@@ -11,6 +11,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 
 def main():
@@ -33,10 +34,14 @@ def main():
     subprocess.run(["node", str(source / "tools/sheets.mjs"), str(out)], check=True)
 
     sheets = sorted(out.glob("themes/*/*/*.svg"))
-    for svg in sheets:
+
+    def rasterise(svg):
         subprocess.run(["rsvg-convert", "-z", str(args.scale), str(svg),
                         "-o", str(svg.with_suffix(".png"))], check=True)
         svg.unlink()
+
+    with ThreadPoolExecutor() as pool:
+        list(pool.map(rasterise, sheets))
 
     shutil.copytree(source / "data", out, dirs_exist_ok=True)
     print(f"{len(sheets)} sheets at {args.scale}x -> {out}")

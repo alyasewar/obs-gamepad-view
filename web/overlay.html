@@ -9,12 +9,16 @@
 <body>
 <div id="pad"></div>
 <script type="module">
-// overlay.html?pad=auto&theme=stock&light=ff5a36&hide=1&demo=1
+// overlay.html?pad=auto&theme=stock&light=ff5a36&opacity=80&hide=1&demo=1   the whole controller
+// overlay.html?show=presses&align=left&pad=auto&theme=stock                 only the buttons being pressed
 import { mount, findPad, kindOf, read, empty, pretend } from './live.js';
-const q = new URLSearchParams(location.search), host = document.getElementById('pad');
-const want = q.get('pad') || 'auto', light = /^[0-9a-f]{6}$/i.test(q.get('light') || '') ? '#' + q.get('light') : undefined;
+import { mountKeys } from './keys.js';
+import { PADS, themeFor } from './pads.js';
+const q = new URLSearchParams(location.search), host = document.getElementById('pad'), presses = q.get('show') === 'presses';
+const known = (id) => PADS.some((p) => p.id === id), want = known(q.get('pad')) ? q.get('pad') : 'auto', light = /^[0-9a-f]{6}$/i.test(q.get('light') || '') ? '#' + q.get('light') : undefined, theme = q.get('theme') || 'stock';
+document.body.style.opacity = Math.min(100, Math.max(10, Number(q.get('opacity')) || 100)) / 100;
 let shown = null, view;
-function show(id) { if (id !== shown) { shown = id; view = mount(host, id, q.get('theme') || 'stock', light); } }
+function show(id) { if (id === shown) return; shown = id; const pad = PADS.find((p) => p.id === id); view = presses ? mountKeys(host, pad, themeFor(pad, theme, light), { align: q.get('align') || 'left' }) : mount(host, id, theme, light); }
 show(want === 'auto' ? 'xbox' : want);
 (function frame(t) {
   const gp = findPad();
