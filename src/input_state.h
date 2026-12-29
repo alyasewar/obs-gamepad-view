@@ -49,6 +49,9 @@ enum IvPadKind {
   IV_PAD_UNKNOWN = 0,
   IV_PAD_XBOX,
   IV_PAD_PS5,
+  IV_PAD_PS4,
+  IV_PAD_SWITCH,
+  IV_PAD_RETRO,
 };
 
 struct IvInputState {

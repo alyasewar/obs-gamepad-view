@@ -7,9 +7,8 @@
 - OBS Studio 30 or newer, with development headers and libraries
   (the plugin uses the `gs_image_file_ex_*` API, which replaced the older
   `gs_image_file_*` one)
-- Python 3
+- Python 3 and Node 20+
 - `rsvg-convert` — `brew install librsvg` (macOS) or `apt install librsvg2-bin`
-- Pillow, for the asset checks only — `pip install Pillow`
 
 ## Configure and build
 
@@ -52,17 +51,15 @@ python3 cmake/build-assets.py --source . --out build/data --scale 2
 ## Checks
 
 ```
-cmake --build build --target check_layout   # rects vs. rendered sheets
-ctest --test-dir build                      # JSON reader and layout loader
+ctest --test-dir build
 ```
 
-`check_layout` and `layout_selftest` have no OBS dependency, so both can run
-without an OBS SDK present:
+The layout check has no OBS dependency, so it also runs on its own after the
+assets are built:
 
 ```
-python3 tools/check_layout.py
 clang++ -std=c++17 -I src tools/layout_selftest.cpp src/json.cpp src/layout.cpp \
-  -o build/layout_selftest && ./build/layout_selftest .
+  -o build/layout_selftest && ./build/layout_selftest build/data
 ```
 
 ## Installing the build (macOS)

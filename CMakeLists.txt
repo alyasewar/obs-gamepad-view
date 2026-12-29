@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(input_visualizer_obs VERSION 0.2.0 LANGUAGES C CXX)
+project(input_visualizer_obs VERSION 0.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -17,7 +17,7 @@ endif()
 
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
-# How far above the 1000px authoring canvas the sheets are rasterised. 2 keeps
+# How far above the 1000px drawing canvas the sheets are rasterised. 2 keeps
 # the pad crisp when a scene scales the source up; drop it to 1 to halve the
 # texture memory the plugin holds for the active theme.
 set(IV_ASSET_SCALE "2" CACHE STRING "Rasterisation factor for controller sheets")
@@ -69,16 +69,6 @@ add_custom_target(input_visualizer_assets ALL
 )
 add_dependencies(input_visualizer input_visualizer_assets)
 
-# Verifies every layout.json rect still lines up with its overlay sheet. The two
-# SVGs per pad duplicate their geometry, so this is what catches a coordinate
-# edited in one and not the other.
-add_custom_target(check_layout
-  COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tools/check_layout.py"
-  WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-  COMMENT "Checking controller layout manifests"
-  VERBATIM
-)
-
 enable_testing()
 add_executable(layout_selftest
   tools/layout_selftest.cpp
@@ -87,7 +77,7 @@ add_executable(layout_selftest
 )
 target_include_directories(layout_selftest PRIVATE src)
 add_test(NAME layout_selftest
-         COMMAND layout_selftest "${CMAKE_SOURCE_DIR}")
+         COMMAND layout_selftest "${IV_DATA_DIR}")
 
 install(TARGETS input_visualizer DESTINATION obs-plugins/input-visualizer)
 install(DIRECTORY "${IV_DATA_DIR}/" DESTINATION data/obs-plugins/input-visualizer)

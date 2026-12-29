@@ -32,8 +32,8 @@ cat > "$BUNDLE/Contents/Info.plist" <<PLIST
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundleName</key><string>$NAME</string>
 	<key>CFBundlePackageType</key><string>BNDL</string>
-	<key>CFBundleShortVersionString</key><string>0.2.0</string>
-	<key>CFBundleVersion</key><string>0.2.0</string>
+	<key>CFBundleShortVersionString</key><string>0.3.0</string>
+	<key>CFBundleVersion</key><string>0.3.0</string>
 	<key>LSMinimumSystemVersion</key><string>11.0</string>
 </dict>
 </plist>
