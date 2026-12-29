@@ -46,30 +46,28 @@ bool is_kind_of(id object, NSString *class_name) {
 
 IvPadKind detect_kind(GCController *controller) {
   GCExtendedGamepad *pad = controller.extendedGamepad;
-  if (is_kind_of(pad, @"GCDualSenseGamepad") || is_kind_of(pad, @"GCDualShockGamepad")) {
-    return IV_PAD_PS5;
-  }
-  if (is_kind_of(pad, @"GCXboxGamepad")) {
-    return IV_PAD_XBOX;
-  }
+  if (is_kind_of(pad, @"GCDualSenseGamepad")) return IV_PAD_PS5;
+  if (is_kind_of(pad, @"GCDualShockGamepad")) return IV_PAD_PS4;
+  if (is_kind_of(pad, @"GCXboxGamepad")) return IV_PAD_XBOX;
 
-  // Older macOS has no per-product gamepad classes; fall back to the product
-  // category string, then to the vendor name.
-  NSString *hint = nil;
+  // Everything else is told apart by name. The vendor name comes first: a
+  // third-party pad often claims a generic category but still says who made it.
+  NSString *category = @"";
   if ([controller respondsToSelector:@selector(productCategory)]) {
-    hint = controller.productCategory;
+    category = controller.productCategory ?: @"";
   }
-  if (hint.length == 0) hint = controller.vendorName;
-  if (hint.length == 0) return IV_PAD_UNKNOWN;
-
-  NSString *lower = hint.lowercaseString;
-  if ([lower containsString:@"dualsense"] || [lower containsString:@"dualshock"] ||
-      [lower containsString:@"playstation"] || [lower containsString:@"wireless controller"]) {
-    return IV_PAD_PS5;
+  NSString *name = [NSString stringWithFormat:@"%@ %@", controller.vendorName ?: @"",
+                                              category].lowercaseString;
+  if ([name containsString:@"dualsense"]) return IV_PAD_PS5;
+  if ([name containsString:@"dualshock"] || [name containsString:@"playstation"]) {
+    return IV_PAD_PS4;
   }
-  if ([lower containsString:@"xbox"]) {
-    return IV_PAD_XBOX;
+  if ([name containsString:@"8bitdo"] || [name containsString:@"snes"]) return IV_PAD_RETRO;
+  if ([name containsString:@"switch"] || [name containsString:@"pro controller"] ||
+      [name containsString:@"nintendo"]) {
+    return IV_PAD_SWITCH;
   }
+  if ([name containsString:@"xbox"]) return IV_PAD_XBOX;
   return IV_PAD_UNKNOWN;
 }
 
@@ -242,6 +240,11 @@ void tap_thread_main() {
 void ensure_notifications() {
   static dispatch_once_t once;
   dispatch_once(&once, ^{
+    // Without this macOS only delivers controller input while OBS is the front
+    // app, so the overlay froze as soon as the game had focus.
+    if (@available(macOS 11.3, *)) {
+      GCController.shouldMonitorBackgroundEvents = YES;
+    }
     [[NSNotificationCenter defaultCenter]
         addObserverForName:GCControllerDidConnectNotification
                     object:nil

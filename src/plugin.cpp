@@ -3,6 +3,7 @@
 #include <util/platform.h>
 
 #include <math.h>
+#include <string.h>
 
 #include <string>
 
@@ -17,12 +18,49 @@ OBS_MODULE_USE_DEFAULT_LOCALE("input-visualizer", "en-US")
 static const char *kSourceId = "input_visualizer";
 static const char *kDefaultPad = "xbox";
 
+struct IvChoice {
+  const char *id;
+  const char *label;  // locale key
+};
+// Both lists mirror web/pads.js, which draws them.
+static const IvChoice kPads[] = {
+    {"xbox", "Pad.Xbox"},     {"ps5", "Pad.PS5"},     {"ps4", "Pad.PS4"},
+    {"switch", "Pad.Switch"}, {"retro", "Pad.Retro"},
+};
+static const IvChoice kThemes[] = {
+    {"stock", "Theme.Stock"}, {"snow", "Theme.Snow"},   {"cherry", "Theme.Cherry"},
+    {"cobalt", "Theme.Cobalt"}, {"rose", "Theme.Rose"}, {"grape", "Theme.Grape"},
+    {"ice", "Theme.Ice"},     {"line", "Theme.Line"},
+};
+
+static const char *iv_pad_id(IvPadKind kind) {
+  switch (kind) {
+    case IV_PAD_XBOX: return "xbox";
+    case IV_PAD_PS5: return "ps5";
+    case IV_PAD_PS4: return "ps4";
+    case IV_PAD_SWITCH: return "switch";
+    case IV_PAD_RETRO: return "retro";
+    case IV_PAD_UNKNOWN: break;
+  }
+  return nullptr;
+}
+
+// Scenes saved before 0.3 name themes that no longer exist.
+static std::string iv_current_theme(const std::string &id) {
+  if (id == "light") return "snow";
+  if (id == "pastel") return "rose";
+  for (const IvChoice &theme : kThemes) {
+    if (id == theme.id) return id;
+  }
+  return "stock";
+}
+
 struct input_visualizer_source {
   obs_source_t *source = nullptr;
 
   // Settings.
   std::string theme_id;
-  std::string pad_setting;  // "auto", "xbox", "ps5"
+  std::string pad_setting;  // "auto" or one of kPads
   float opacity = 1.0f;
   float scale = 0.5f;
   bool show_backdrop = false;
@@ -128,12 +166,8 @@ static void iv_ensure_effect(input_visualizer_source *iv) {
 // the Xbox layout so the source still shows something for an unrecognised pad.
 static std::string iv_resolve_pad(const input_visualizer_source *iv) {
   if (iv->pad_setting != "auto") return iv->pad_setting;
-  switch (iv->state.kind) {
-    case IV_PAD_PS5: return "ps5";
-    case IV_PAD_XBOX: return "xbox";
-    case IV_PAD_UNKNOWN: break;
-  }
-  return kDefaultPad;
+  const char *id = iv_pad_id(iv->state.kind);
+  return id ? id : kDefaultPad;
 }
 
 static void iv_reload_theme(input_visualizer_source *iv) {
@@ -142,7 +176,7 @@ static void iv_reload_theme(input_visualizer_source *iv) {
 }
 
 static void iv_read_settings(input_visualizer_source *iv, obs_data_t *settings) {
-  iv->theme_id = obs_data_get_string(settings, "theme");
+  iv->theme_id = iv_current_theme(obs_data_get_string(settings, "theme"));
   iv->pad_setting = obs_data_get_string(settings, "pad");
   iv->opacity = static_cast<float>(obs_data_get_double(settings, "opacity"));
   iv->scale = static_cast<float>(obs_data_get_double(settings, "scale"));
@@ -155,7 +189,6 @@ static void iv_read_settings(input_visualizer_source *iv, obs_data_t *settings) 
   iv->hide_when_disconnected = obs_data_get_bool(settings, "hide_when_disconnected");
   iv->preview_mode = obs_data_get_bool(settings, "preview_mode");
 
-  if (iv->theme_id.empty()) iv->theme_id = "dark";
   if (iv->pad_setting.empty()) iv->pad_setting = "auto";
   if (iv->opacity <= 0.0f || iv->opacity > 1.0f) iv->opacity = 1.0f;
   if (iv->scale <= 0.0f) iv->scale = 0.5f;
@@ -220,10 +253,10 @@ static void input_visualizer_update(void *data, obs_data_t *settings) {
 static const char *iv_detected_text(const input_visualizer_source *iv) {
   if (iv && iv->preview_mode) return obs_module_text("Detected.Preview");
   if (!iv || !iv->state.connected) return obs_module_text("Detected.None");
-  switch (iv->state.kind) {
-    case IV_PAD_XBOX: return obs_module_text("Detected.Xbox");
-    case IV_PAD_PS5: return obs_module_text("Detected.PS5");
-    case IV_PAD_UNKNOWN: break;
+  if (const char *id = iv_pad_id(iv->state.kind)) {
+    for (const IvChoice &pad : kPads) {
+      if (strcmp(pad.id, id) == 0) return obs_module_text(pad.label);
+    }
   }
   return obs_module_text("Detected.Unknown");
 }
@@ -240,8 +273,9 @@ static obs_properties_t *input_visualizer_properties(void *data) {
                                                 OBS_COMBO_TYPE_LIST,
                                                 OBS_COMBO_FORMAT_STRING);
   obs_property_list_add_string(pad, obs_module_text("Prop.Pad.Auto"), "auto");
-  obs_property_list_add_string(pad, obs_module_text("Prop.Pad.Xbox"), "xbox");
-  obs_property_list_add_string(pad, obs_module_text("Prop.Pad.PS5"), "ps5");
+  for (const IvChoice &choice : kPads) {
+    obs_property_list_add_string(pad, obs_module_text(choice.label), choice.id);
+  }
   obs_property_set_long_description(pad, obs_module_text("Prop.Pad.Description"));
 
   // OBS_TEXT_INFO renders its description as the row's text, and properties are
@@ -262,9 +296,9 @@ static obs_properties_t *input_visualizer_properties(void *data) {
                                                   obs_module_text("Prop.Theme"),
                                                   OBS_COMBO_TYPE_LIST,
                                                   OBS_COMBO_FORMAT_STRING);
-  obs_property_list_add_string(theme, obs_module_text("Prop.Theme.Dark"), "dark");
-  obs_property_list_add_string(theme, obs_module_text("Prop.Theme.Light"), "light");
-  obs_property_list_add_string(theme, obs_module_text("Prop.Theme.Pastel"), "pastel");
+  for (const IvChoice &choice : kThemes) {
+    obs_property_list_add_string(theme, obs_module_text(choice.label), choice.id);
+  }
 
   obs_property_t *size = obs_properties_add_float_slider(
       appearance, "scale", obs_module_text("Prop.Size"), 0.15, 2.0, 0.05);
@@ -400,7 +434,7 @@ static uint32_t input_visualizer_get_width(void *data) {
 
 static uint32_t input_visualizer_get_height(void *data) {
   auto *iv = static_cast<input_visualizer_source *>(data);
-  const float h = iv->layout.loaded ? iv->layout.canvas_h : 680.0f;
+  const float h = iv->layout.loaded ? iv->layout.canvas_h : 700.0f;
   return static_cast<uint32_t>(h * iv->scale);
 }
 
@@ -450,7 +484,7 @@ static void input_visualizer_render(void *data, gs_effect_t *) {
 }
 
 static void input_visualizer_defaults(obs_data_t *settings) {
-  obs_data_set_default_string(settings, "theme", "dark");
+  obs_data_set_default_string(settings, "theme", "stock");
   obs_data_set_default_string(settings, "pad", "auto");
   obs_data_set_default_double(settings, "opacity", 1.0);
   obs_data_set_default_double(settings, "scale", 0.5);

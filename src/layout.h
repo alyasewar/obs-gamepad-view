@@ -27,7 +27,7 @@ struct IvLayout {
   std::string id;
   std::string name;
   float canvas_w = 1000.0f;
-  float canvas_h = 680.0f;
+  float canvas_h = 700.0f;
   float sheet_w = 1000.0f;
   float sheet_h = 1000.0f;
   float stick_travel = 22.0f;
