@@ -4,6 +4,7 @@
 
 #include "input_state.h"
 #include "layout.h"
+#include "presses.h"
 #include "theme_loader.h"
 
 // Smoothed mirror of IvInputState. Input is sampled at tick rate but presses
@@ -37,6 +38,12 @@ struct IvRenderTargets {
 // draw (missing textures), so the caller can fall back to a placeholder.
 bool iv_render_pad(const IvRenderTargets &targets, const IvLayout &layout,
                    const IvAnim &anim, float width, float height, float opacity);
+
+// Draws the row of presses into a `width` x `height` box. `targets.overlay` is
+// the icon sheet; `targets.base` is not used.
+bool iv_render_presses(const IvRenderTargets &targets, const IvLayout &layout,
+                       const std::vector<IvPress> &row, float width, float height,
+                       float opacity);
 
 // Optional WASD + modifier + mouse strip, drawn from solid rects rather than
 // sheet art. Laid out to fill the given box.

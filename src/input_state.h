@@ -22,6 +22,12 @@ enum IvPart {
   IV_START,
   IV_GUIDE,
   IV_TOUCHPAD,
+  IV_CAPTURE,
+  // The buttons on a Joy-Con's rail, on the left and the right Joy-Con.
+  IV_SL_L,
+  IV_SR_L,
+  IV_SL_R,
+  IV_SR_R,
   IV_PART_COUNT
 };
 
@@ -49,6 +55,12 @@ enum IvPadKind {
   IV_PAD_UNKNOWN = 0,
   IV_PAD_XBOX,
   IV_PAD_PS5,
+  IV_PAD_PS4,
+  IV_PAD_SWITCH,
+  IV_PAD_RETRO,
+  IV_PAD_JOYCON,
+  IV_PAD_JOYCON_L,
+  IV_PAD_JOYCON_R,
 };
 
 struct IvInputState {

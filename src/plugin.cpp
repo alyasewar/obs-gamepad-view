@@ -3,8 +3,10 @@
 #include <util/platform.h>
 
 #include <math.h>
+#include <string.h>
 
 #include <string>
+#include <vector>
 
 #include "input_state.h"
 #include "layout.h"
@@ -17,12 +19,54 @@ OBS_MODULE_USE_DEFAULT_LOCALE("input-visualizer", "en-US")
 static const char *kSourceId = "input_visualizer";
 static const char *kDefaultPad = "xbox";
 
+struct IvChoice {
+  const char *id;
+  const char *label;  // locale key
+};
+// Both lists mirror web/pads.js, which draws them.
+static const IvChoice kPads[] = {
+    {"xbox", "Pad.Xbox"},     {"ps5", "Pad.PS5"},     {"ps4", "Pad.PS4"},
+    {"switch", "Pad.Switch"}, {"joycon", "Pad.JoyCon"},
+    {"joycon-l", "Pad.JoyConL"}, {"joycon-r", "Pad.JoyConR"},
+    {"retro", "Pad.Retro"},
+};
+static const IvChoice kThemes[] = {
+    {"stock", "Theme.Stock"}, {"snow", "Theme.Snow"},   {"cherry", "Theme.Cherry"},
+    {"cobalt", "Theme.Cobalt"}, {"rose", "Theme.Rose"}, {"grape", "Theme.Grape"},
+    {"ice", "Theme.Ice"},     {"line", "Theme.Line"},
+};
+
+static const char *iv_pad_id(IvPadKind kind) {
+  switch (kind) {
+    case IV_PAD_XBOX: return "xbox";
+    case IV_PAD_PS5: return "ps5";
+    case IV_PAD_PS4: return "ps4";
+    case IV_PAD_SWITCH: return "switch";
+    case IV_PAD_RETRO: return "retro";
+    case IV_PAD_JOYCON: return "joycon";
+    case IV_PAD_JOYCON_L: return "joycon-l";
+    case IV_PAD_JOYCON_R: return "joycon-r";
+    case IV_PAD_UNKNOWN: break;
+  }
+  return nullptr;
+}
+
+// Scenes saved before 0.3 name themes that no longer exist.
+static std::string iv_current_theme(const std::string &id) {
+  if (id == "light") return "snow";
+  if (id == "pastel") return "rose";
+  for (const IvChoice &theme : kThemes) {
+    if (id == theme.id) return id;
+  }
+  return "stock";
+}
+
 struct input_visualizer_source {
   obs_source_t *source = nullptr;
 
   // Settings.
   std::string theme_id;
-  std::string pad_setting;  // "auto", "xbox", "ps5"
+  std::string pad_setting;  // "auto" or one of kPads
   float opacity = 1.0f;
   float scale = 0.5f;
   bool show_backdrop = false;
@@ -31,12 +75,15 @@ struct input_visualizer_source {
   bool show_mouse = false;
   bool hide_when_disconnected = false;
   bool preview_mode = false;
+  bool only_presses = false;
+  IvAlign align = IV_ALIGN_LEFT;
 
   std::string assets_root;
   IvTheme theme;
   IvLayout layout;
   IvInputState state;
   IvAnim anim;
+  std::vector<IvPress> presses;
 
   // Which (theme, pad) pair the loaded textures belong to. Reloading is driven
   // off this rather than off the settings, because "auto" resolves to a
@@ -46,6 +93,7 @@ struct input_visualizer_source {
   // space; the plain gs_image_file_t entry point is straight-alpha only.
   gs_image_file4_t base_image = {};
   gs_image_file4_t overlay_image = {};
+  gs_image_file4_t keys_image = {};
   bool images_loaded = false;
   gs_effect_t *tint_effect = nullptr;
   bool tint_effect_tried = false;
@@ -63,8 +111,10 @@ static void iv_free_images(input_visualizer_source *iv) {
   if (!iv->images_loaded) return;
   gs_image_file4_free(&iv->base_image);
   gs_image_file4_free(&iv->overlay_image);
+  gs_image_file4_free(&iv->keys_image);
   iv->base_image = {};
   iv->overlay_image = {};
+  iv->keys_image = {};
   iv->images_loaded = false;
 }
 
@@ -85,11 +135,15 @@ static void iv_ensure_images(input_visualizer_source *iv, const std::string &key
                       GS_IMAGE_ALPHA_PREMULTIPLY_SRGB);
   gs_image_file4_init(&iv->overlay_image, iv->layout.overlay_png.c_str(),
                       GS_IMAGE_ALPHA_PREMULTIPLY_SRGB);
+  gs_image_file4_init(&iv->keys_image, iv->layout.keys_png.c_str(),
+                      GS_IMAGE_ALPHA_PREMULTIPLY_SRGB);
+  gs_image_file4_init_texture(&iv->keys_image);
   gs_image_file4_init_texture(&iv->base_image);
   gs_image_file4_init_texture(&iv->overlay_image);
 
   if (!iv->base_image.image3.image2.image.loaded ||
-      !iv->overlay_image.image3.image2.image.loaded) {
+      !iv->overlay_image.image3.image2.image.loaded ||
+      !iv->keys_image.image3.image2.image.loaded) {
     blog(LOG_WARNING,
          "[input-visualizer] could not load sheets for theme '%s' pad '%s' "
          "(%s). Run the asset build step.",
@@ -128,12 +182,8 @@ static void iv_ensure_effect(input_visualizer_source *iv) {
 // the Xbox layout so the source still shows something for an unrecognised pad.
 static std::string iv_resolve_pad(const input_visualizer_source *iv) {
   if (iv->pad_setting != "auto") return iv->pad_setting;
-  switch (iv->state.kind) {
-    case IV_PAD_PS5: return "ps5";
-    case IV_PAD_XBOX: return "xbox";
-    case IV_PAD_UNKNOWN: break;
-  }
-  return kDefaultPad;
+  const char *id = iv_pad_id(iv->state.kind);
+  return id ? id : kDefaultPad;
 }
 
 static void iv_reload_theme(input_visualizer_source *iv) {
@@ -142,7 +192,7 @@ static void iv_reload_theme(input_visualizer_source *iv) {
 }
 
 static void iv_read_settings(input_visualizer_source *iv, obs_data_t *settings) {
-  iv->theme_id = obs_data_get_string(settings, "theme");
+  iv->theme_id = iv_current_theme(obs_data_get_string(settings, "theme"));
   iv->pad_setting = obs_data_get_string(settings, "pad");
   iv->opacity = static_cast<float>(obs_data_get_double(settings, "opacity"));
   iv->scale = static_cast<float>(obs_data_get_double(settings, "scale"));
@@ -154,8 +204,10 @@ static void iv_read_settings(input_visualizer_source *iv, obs_data_t *settings) 
   iv->show_mouse = iv->desktop_enabled && obs_data_get_bool(settings, "show_mouse");
   iv->hide_when_disconnected = obs_data_get_bool(settings, "hide_when_disconnected");
   iv->preview_mode = obs_data_get_bool(settings, "preview_mode");
+  iv->only_presses = strcmp(obs_data_get_string(settings, "show"), "presses") == 0;
+  const std::string align = obs_data_get_string(settings, "align");
+  iv->align = align == "right" ? IV_ALIGN_RIGHT : align == "center" ? IV_ALIGN_CENTRE : IV_ALIGN_LEFT;
 
-  if (iv->theme_id.empty()) iv->theme_id = "dark";
   if (iv->pad_setting.empty()) iv->pad_setting = "auto";
   if (iv->opacity <= 0.0f || iv->opacity > 1.0f) iv->opacity = 1.0f;
   if (iv->scale <= 0.0f) iv->scale = 0.5f;
@@ -220,10 +272,10 @@ static void input_visualizer_update(void *data, obs_data_t *settings) {
 static const char *iv_detected_text(const input_visualizer_source *iv) {
   if (iv && iv->preview_mode) return obs_module_text("Detected.Preview");
   if (!iv || !iv->state.connected) return obs_module_text("Detected.None");
-  switch (iv->state.kind) {
-    case IV_PAD_XBOX: return obs_module_text("Detected.Xbox");
-    case IV_PAD_PS5: return obs_module_text("Detected.PS5");
-    case IV_PAD_UNKNOWN: break;
+  if (const char *id = iv_pad_id(iv->state.kind)) {
+    for (const IvChoice &pad : kPads) {
+      if (strcmp(pad.id, id) == 0) return obs_module_text(pad.label);
+    }
   }
   return obs_module_text("Detected.Unknown");
 }
@@ -240,8 +292,9 @@ static obs_properties_t *input_visualizer_properties(void *data) {
                                                 OBS_COMBO_TYPE_LIST,
                                                 OBS_COMBO_FORMAT_STRING);
   obs_property_list_add_string(pad, obs_module_text("Prop.Pad.Auto"), "auto");
-  obs_property_list_add_string(pad, obs_module_text("Prop.Pad.Xbox"), "xbox");
-  obs_property_list_add_string(pad, obs_module_text("Prop.Pad.PS5"), "ps5");
+  for (const IvChoice &choice : kPads) {
+    obs_property_list_add_string(pad, obs_module_text(choice.label), choice.id);
+  }
   obs_property_set_long_description(pad, obs_module_text("Prop.Pad.Description"));
 
   // OBS_TEXT_INFO renders its description as the row's text, and properties are
@@ -258,13 +311,27 @@ static obs_properties_t *input_visualizer_properties(void *data) {
   // --- Appearance -----------------------------------------------------
   obs_properties_t *appearance = obs_properties_create();
 
+  obs_property_t *show = obs_properties_add_list(
+      appearance, "show", obs_module_text("Prop.Show"), OBS_COMBO_TYPE_LIST,
+      OBS_COMBO_FORMAT_STRING);
+  obs_property_list_add_string(show, obs_module_text("Show.Pad"), "pad");
+  obs_property_list_add_string(show, obs_module_text("Show.Presses"), "presses");
+  obs_property_set_long_description(show, obs_module_text("Prop.Show.Description"));
+
+  obs_property_t *align = obs_properties_add_list(
+      appearance, "align", obs_module_text("Prop.Align"), OBS_COMBO_TYPE_LIST,
+      OBS_COMBO_FORMAT_STRING);
+  obs_property_list_add_string(align, obs_module_text("Align.Left"), "left");
+  obs_property_list_add_string(align, obs_module_text("Align.Centre"), "center");
+  obs_property_list_add_string(align, obs_module_text("Align.Right"), "right");
+
   obs_property_t *theme = obs_properties_add_list(appearance, "theme",
                                                   obs_module_text("Prop.Theme"),
                                                   OBS_COMBO_TYPE_LIST,
                                                   OBS_COMBO_FORMAT_STRING);
-  obs_property_list_add_string(theme, obs_module_text("Prop.Theme.Dark"), "dark");
-  obs_property_list_add_string(theme, obs_module_text("Prop.Theme.Light"), "light");
-  obs_property_list_add_string(theme, obs_module_text("Prop.Theme.Pastel"), "pastel");
+  for (const IvChoice &choice : kThemes) {
+    obs_property_list_add_string(theme, obs_module_text(choice.label), choice.id);
+  }
 
   obs_property_t *size = obs_properties_add_float_slider(
       appearance, "scale", obs_module_text("Prop.Size"), 0.15, 2.0, 0.05);
@@ -328,6 +395,18 @@ static void iv_apply_preview(input_visualizer_source *iv) {
   IvInputState &s = iv->state;
 
   s.connected = true;
+  if (iv->only_presses) {
+    // One thing after another, the way it looks in a game.
+    static const int kOrder[] = {IV_FACE_DOWN, IV_TRIGGER_R, IV_FACE_LEFT, IV_BUMPER_L, IV_FACE_RIGHT, IV_START};
+    const int step = static_cast<int>(t / 0.5), count = sizeof(kOrder) / sizeof(kOrder[0]);
+    if (fmod(t, 0.5) < 0.22) s.part[kOrder[step % count]] = true;
+    s.rt = s.part[IV_TRIGGER_R] ? 0.8f : 0.0f;
+    if (fmod(t, 4.0) < 2.2) {
+      s.lx = (float)cos(t * 1.4);
+      s.ly = (float)sin(t * 1.4);
+    }
+    return;
+  }
   s.part[IV_FACE_DOWN] = fmod(t, 2.0) < 1.0;
   s.part[IV_FACE_RIGHT] = fmod(t + 0.4, 2.0) < 1.0;
   s.part[IV_FACE_LEFT] = fmod(t + 0.8, 2.0) < 1.0;
@@ -374,6 +453,8 @@ static void input_visualizer_tick(void *data, float seconds) {
     iv->layout = iv_layout_load(iv_resolve_pad(iv), iv->theme_id, iv->assets_root);
   }
 
+  if (iv->only_presses) iv_presses_step(iv->presses, iv->state, iv->align, seconds);
+
   if (iv->hide_when_disconnected && !iv->state.connected) {
     // Let presence fall to zero so the pad fades out rather than vanishing.
     IvInputState hidden;
@@ -394,13 +475,16 @@ static void input_visualizer_tick(void *data, float seconds) {
 
 static uint32_t input_visualizer_get_width(void *data) {
   auto *iv = static_cast<input_visualizer_source *>(data);
+  // At the default size of 0.5 the row is 900 x 140, the same as the browser source.
+  if (iv->only_presses) return static_cast<uint32_t>(kPressRowW * 2.0f * iv->scale);
   const float w = iv->layout.loaded ? iv->layout.canvas_w : 1000.0f;
   return static_cast<uint32_t>(w * iv->scale);
 }
 
 static uint32_t input_visualizer_get_height(void *data) {
   auto *iv = static_cast<input_visualizer_source *>(data);
-  const float h = iv->layout.loaded ? iv->layout.canvas_h : 680.0f;
+  if (iv->only_presses) return static_cast<uint32_t>(kPressRowH * 2.0f * iv->scale);
+  const float h = iv->layout.loaded ? iv->layout.canvas_h : 700.0f;
   return static_cast<uint32_t>(h * iv->scale);
 }
 
@@ -432,8 +516,17 @@ static void input_visualizer_render(void *data, gs_effect_t *) {
     }
   }
 
-  const bool drew = iv_render_pad(targets, iv->layout, iv->anim, width, height,
-                                  iv->opacity);
+  bool drew = false;
+  if (iv->only_presses) {
+    if (iv->images_loaded && iv->layout.keys_w > 0.0f) {
+      targets.overlay = iv->keys_image.image3.image2.image.texture;
+      targets.asset_scale =
+          static_cast<float>(iv->keys_image.image3.image2.image.cx) / iv->layout.keys_w;
+      drew = iv_render_presses(targets, iv->layout, iv->presses, width, height, iv->opacity);
+    }
+  } else {
+    drew = iv_render_pad(targets, iv->layout, iv->anim, width, height, iv->opacity);
+  }
   if (!drew) {
     // Missing or unbuilt assets: show a muted block so the source is still
     // selectable and positionable in the scene.
@@ -441,7 +534,7 @@ static void input_visualizer_render(void *data, gs_effect_t *) {
                  iv->opacity * 0.5f);
   }
 
-  if (iv->show_keyboard || iv->show_mouse) {
+  if (!iv->only_presses && (iv->show_keyboard || iv->show_mouse)) {
     const float strip_h = height * 0.28f;
     iv_render_keys(iv->anim, iv->theme, width * 0.04f, height - strip_h,
                    width * 0.92f, strip_h, iv->opacity, iv->show_keyboard,
@@ -450,8 +543,10 @@ static void input_visualizer_render(void *data, gs_effect_t *) {
 }
 
 static void input_visualizer_defaults(obs_data_t *settings) {
-  obs_data_set_default_string(settings, "theme", "dark");
+  obs_data_set_default_string(settings, "theme", "stock");
   obs_data_set_default_string(settings, "pad", "auto");
+  obs_data_set_default_string(settings, "show", "pad");
+  obs_data_set_default_string(settings, "align", "left");
   obs_data_set_default_double(settings, "opacity", 1.0);
   obs_data_set_default_double(settings, "scale", 0.5);
   obs_data_set_default_bool(settings, "show_backdrop", false);

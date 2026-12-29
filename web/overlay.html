@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Gamepad overlay</title>
+<meta name="viewport" content="width=device-width">
+<style>html,body{margin:0;height:100%;background:transparent;overflow:hidden}#pad{height:100%;transition:opacity .3s}#pad svg{display:block;width:100%;height:100%}#pad.away{opacity:0}</style>
+</head>
+<body>
+<div id="pad"></div>
+<script type="module">
+// overlay.html?pad=auto&theme=stock&light=ff5a36&opacity=80&hide=1&demo=1   the whole controller
+// overlay.html?show=presses&align=left&pad=auto&theme=stock                 only the buttons being pressed
+import { mount, empty, pretend } from './live.js';
+import { link, connected } from './joycon2.js';
+import { mountKeys } from './keys.js';
+import { PADS, themeFor } from './pads.js';
+const q = new URLSearchParams(location.search), host = document.getElementById('pad'), presses = q.get('show') === 'presses';
+const known = (id) => PADS.some((p) => p.id === id), want = known(q.get('pad')) ? q.get('pad') : 'auto', light = /^[0-9a-f]{6}$/i.test(q.get('light') || '') ? '#' + q.get('light') : undefined, theme = q.get('theme') || 'stock';
+document.body.style.opacity = Math.min(100, Math.max(10, Number(q.get('opacity')) || 100)) / 100;
+let shown = null, view; const app = link();
+function show(id) { if (id === shown) return; shown = id; const pad = PADS.find((p) => p.id === id); view = presses ? mountKeys(host, pad, themeFor(pad, theme, light), { align: q.get('align') || 'left' }) : mount(host, id, theme, light); }
+show(want === 'auto' ? 'xbox' : want);
+(function frame(t) {
+  const gp = connected(app);
+  if (gp && want === 'auto') show(gp.kind);
+  view.set(gp ? gp.state : q.has('demo') ? pretend(t) : empty());
+  host.classList.toggle('away', q.has('hide') && !gp && !q.has('demo'));
+  requestAnimationFrame(frame);
+})(0);
+</script>
+</body>
+</html>

@@ -46,30 +46,32 @@ bool is_kind_of(id object, NSString *class_name) {
 
 IvPadKind detect_kind(GCController *controller) {
   GCExtendedGamepad *pad = controller.extendedGamepad;
-  if (is_kind_of(pad, @"GCDualSenseGamepad") || is_kind_of(pad, @"GCDualShockGamepad")) {
-    return IV_PAD_PS5;
-  }
-  if (is_kind_of(pad, @"GCXboxGamepad")) {
-    return IV_PAD_XBOX;
-  }
+  if (is_kind_of(pad, @"GCDualSenseGamepad")) return IV_PAD_PS5;
+  if (is_kind_of(pad, @"GCDualShockGamepad")) return IV_PAD_PS4;
+  if (is_kind_of(pad, @"GCXboxGamepad")) return IV_PAD_XBOX;
 
-  // Older macOS has no per-product gamepad classes; fall back to the product
-  // category string, then to the vendor name.
-  NSString *hint = nil;
+  // Everything else is told apart by name. The vendor name comes first: a
+  // third-party pad often claims a generic category but still says who made it.
+  NSString *category = @"";
   if ([controller respondsToSelector:@selector(productCategory)]) {
-    hint = controller.productCategory;
+    category = controller.productCategory ?: @"";
   }
-  if (hint.length == 0) hint = controller.vendorName;
-  if (hint.length == 0) return IV_PAD_UNKNOWN;
-
-  NSString *lower = hint.lowercaseString;
-  if ([lower containsString:@"dualsense"] || [lower containsString:@"dualshock"] ||
-      [lower containsString:@"playstation"] || [lower containsString:@"wireless controller"]) {
-    return IV_PAD_PS5;
+  NSString *name = [NSString stringWithFormat:@"%@ %@", controller.vendorName ?: @"",
+                                              category].lowercaseString;
+  if ([name containsString:@"joy-con"]) {
+    const bool left = [name containsString:@"(l)"], right = [name containsString:@"(r)"];
+    return left == right ? IV_PAD_JOYCON : left ? IV_PAD_JOYCON_L : IV_PAD_JOYCON_R;
   }
-  if ([lower containsString:@"xbox"]) {
-    return IV_PAD_XBOX;
+  if ([name containsString:@"dualsense"]) return IV_PAD_PS5;
+  if ([name containsString:@"dualshock"] || [name containsString:@"playstation"]) {
+    return IV_PAD_PS4;
   }
+  if ([name containsString:@"8bitdo"] || [name containsString:@"snes"]) return IV_PAD_RETRO;
+  if ([name containsString:@"switch"] || [name containsString:@"pro controller"] ||
+      [name containsString:@"nintendo"]) {
+    return IV_PAD_SWITCH;
+  }
+  if ([name containsString:@"xbox"]) return IV_PAD_XBOX;
   return IV_PAD_UNKNOWN;
 }
 
@@ -87,12 +89,39 @@ bool optional_button(id owner, NSString *key) {
   return ((GCControllerButtonInput *)value).isPressed;
 }
 
+// A single Joy-Con has no extended profile, so its buttons are looked up by name.
+void read_by_name(GCController *controller, IvInputState &out) {
+  if (@available(macOS 11.0, *)) {
+    GCPhysicalInputProfile *profile = controller.physicalInputProfile;
+    NSDictionary<NSString *, GCControllerButtonInput *> *buttons = profile.buttons;
+    auto down = [&](NSString *name) { return button_pressed(buttons[name]); };
+    out.part[IV_FACE_DOWN] = down(GCInputButtonA);
+    out.part[IV_FACE_RIGHT] = down(GCInputButtonB);
+    out.part[IV_FACE_LEFT] = down(GCInputButtonX);
+    out.part[IV_FACE_UP] = down(GCInputButtonY);
+    out.part[IV_BUMPER_L] = down(GCInputLeftShoulder);
+    out.part[IV_BUMPER_R] = down(GCInputRightShoulder);
+    out.part[IV_START] = down(GCInputButtonMenu);
+    out.part[IV_BACK] = down(GCInputButtonOptions);
+    out.part[IV_GUIDE] = down(GCInputButtonHome);
+    out.part[IV_TRIGGER_L] = down(GCInputLeftTrigger);
+    out.part[IV_TRIGGER_R] = down(GCInputRightTrigger);
+    out.lt = out.part[IV_TRIGGER_L] ? 1.0f : 0.0f;
+    out.rt = out.part[IV_TRIGGER_R] ? 1.0f : 0.0f;
+    out.l3 = down(GCInputLeftThumbstickButton);
+    GCControllerDirectionPad *stick = profile.dpads[GCInputLeftThumbstick] ?: profile.dpads[GCInputDirectionPad];
+    out.lx = stick.xAxis.value;
+    out.ly = stick.yAxis.value;
+    apply_deadzone(out.lx, out.ly);
+  }
+}
+
 void read_controller(GCController *controller, IvInputState &out) {
   GCExtendedGamepad *pad = controller.extendedGamepad;
   if (pad == nil) {
-    // A pad with no extended profile still counts as attached; it just has
-    // nothing this overlay can show.
     out.connected = true;
+    out.kind = detect_kind(controller);
+    read_by_name(controller, out);
     return;
   }
 
@@ -116,6 +145,9 @@ void read_controller(GCController *controller, IvInputState &out) {
   out.part[IV_START] = button_pressed(pad.buttonMenu);
   out.part[IV_GUIDE] = optional_button(pad, @"buttonHome");
   out.part[IV_TOUCHPAD] = optional_button(pad, @"touchpadButton");
+  if (@available(macOS 12.0, *)) {
+    out.part[IV_CAPTURE] = button_pressed(controller.physicalInputProfile.buttons[GCInputButtonShare]);
+  }
 
   out.lt = pad.leftTrigger.value;
   out.rt = pad.rightTrigger.value;
@@ -242,6 +274,11 @@ void tap_thread_main() {
 void ensure_notifications() {
   static dispatch_once_t once;
   dispatch_once(&once, ^{
+    // Without this macOS only delivers controller input while OBS is the front
+    // app, so the overlay froze as soon as the game had focus.
+    if (@available(macOS 11.3, *)) {
+      GCController.shouldMonitorBackgroundEvents = YES;
+    }
     [[NSNotificationCenter defaultCenter]
         addObserverForName:GCControllerDidConnectNotification
                     object:nil

@@ -27,7 +27,7 @@ struct IvLayout {
   std::string id;
   std::string name;
   float canvas_w = 1000.0f;
-  float canvas_h = 680.0f;
+  float canvas_h = 700.0f;
   float sheet_w = 1000.0f;
   float sheet_h = 1000.0f;
   float stick_travel = 22.0f;
@@ -38,6 +38,13 @@ struct IvLayout {
 
   std::string base_png;
   std::string overlay_png;
+
+  // Icons for the "only presses" row, on a sheet of their own.
+  float keys_w = 0.0f;
+  IvSprite key[IV_PART_COUNT];
+  IvSprite key_lit[IV_PART_COUNT];  // triggers only: uncovered as they are pulled
+  struct StickKey { IvSprite ring, edge, cap, down; } key_stick[2];
+  std::string keys_png;
 };
 
 // `assets_root` is the plugin's data directory. Returns a layout with
