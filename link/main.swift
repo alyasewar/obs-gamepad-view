@@ -63,7 +63,7 @@ final class Server {
         }
         let file = root.appendingPathComponent(path == "/" ? "index.html" : path).standardizedFileURL
         guard file.path.hasPrefix(root.path + "/"), let data = try? Data(contentsOf: file) else { reply(c, "404 Not Found", "text/plain", Data("Not found".utf8)); return }
-        reply(c, "200 OK", ["html": "text/html; charset=utf-8", "js": "text/javascript; charset=utf-8", "css": "text/css", "svg": "image/svg+xml"][file.pathExtension] ?? "application/octet-stream", data)
+        reply(c, "200 OK", ["html": "text/html; charset=utf-8", "js": "text/javascript; charset=utf-8", "css": "text/css", "svg": "image/svg+xml", "jpg": "image/jpeg"][file.pathExtension] ?? "application/octet-stream", data)
     }
     private func reply(_ c: NWConnection, _ code: String, _ type: String, _ body: Data) {
         let head = "HTTP/1.1 \(code)\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
